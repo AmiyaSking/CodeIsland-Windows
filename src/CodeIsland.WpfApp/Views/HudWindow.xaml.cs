@@ -92,15 +92,11 @@ public partial class HudWindow : Window
     private bool? _currentCollapsedBarIsVertical;
     private bool _pendingLayerExpanded;
     private bool _hiddenForFullscreen;
-    private bool _shellTransitionInProgress;
-    private bool _shellTransitionGraceActive;
     private bool _shellPendingBorderActive;
     private bool _renderQueued;
-    private bool _renderAfterShellTransition;
     private SolidColorBrush? _shellPendingBorderBrush;
     private PhysicalWindowRect? _lastAppliedPhysicalRect;
-    private int _shellTransitionId;
-    private bool _shellTransitionDefersHudVisualUpdates;
+    private readonly HudMotionCoordinator _motion = new();
     private readonly HashSet<string> _exitingHudListItemIds = new(StringComparer.Ordinal);
     private bool _deferredSessionListShrinkReady;
     private bool _sessionListItemExitCompleted;
@@ -167,7 +163,7 @@ public partial class HudWindow : Window
         _transitionGraceTimer.Tick += (_, _) =>
         {
             _transitionGraceTimer.Stop();
-            _shellTransitionGraceActive = false;
+            _motion.EndGrace();
             ScheduleCloseAfterTransitionIfNeeded();
         };
 
@@ -278,10 +274,8 @@ public partial class HudWindow : Window
         _morphAnimator.Stop(clearClip: true);
         _morphAnimator.ResetShell();
         _transitionGraceTimer.Stop();
-        _shellTransitionInProgress = false;
-        _shellTransitionGraceActive = false;
-        _renderAfterShellTransition = false;
         ReleaseShellTransitionHudVisualUpdateDeferral();
+        _motion.Reset();
         SetPetWindowTransparent(false);
         Hide();
     }
@@ -327,11 +321,8 @@ public partial class HudWindow : Window
             return;
         }
 
-        if (_shellTransitionInProgress)
-        {
-            _renderAfterShellTransition = true;
+        if (_motion.TryDeferRender())
             return;
-        }
 
         QueueRender();
     }
@@ -358,6 +349,11 @@ public partial class HudWindow : Window
     private void Render()
     {
         _renderQueued = false;
+        // A render that arrives while the shell is mid-transition must not start a
+        // second bounds/morph animation. Fold it into one deferred render.
+        if (_motion.TryDeferRender())
+            return;
+
         var previousLayout = CaptureCurrentLayout();
         var previousPendingExpanded = _pendingLayerExpanded;
         var animationSettings = GetHudAnimationSettings();
@@ -702,11 +698,8 @@ public partial class HudWindow : Window
 
     private void QueueRenderAfterSessionListExitStateChanged()
     {
-        if (IsShellTransitionProtected())
-        {
-            _renderAfterShellTransition = true;
+        if (_motion.TryDeferRender())
             return;
-        }
 
         QueueRender();
     }
@@ -714,6 +707,9 @@ public partial class HudWindow : Window
     private void SetPendingLayerExpanded(bool expanded)
     {
         if (!CanShowFoldablePendingLayer() || _pendingLayerExpanded == expanded)
+            return;
+
+        if (_motion.TryDeferRender())
             return;
 
         var animationSettings = GetHudAnimationSettings();
@@ -927,7 +923,7 @@ public partial class HudWindow : Window
             // Move the HWND once, lay out the target content, then reveal in the same dispatcher turn.
             UpdateWindowBounds();
             Shell.UpdateLayout();
-            if (plan.TransitionId == _shellTransitionId && _shellTransitionInProgress)
+            if (_motion.IsCurrent(plan.TransitionId))
                 StartPreparedShellTransition(plan);
             return;
         }
@@ -975,7 +971,7 @@ public partial class HudWindow : Window
 
     private void CompleteWindowBoundsTransition(int transitionId, WindowLayout targetLayout)
     {
-        if (transitionId != _shellTransitionId)
+        if (!_motion.IsCurrent(transitionId))
             return;
 
         ClearWindowLayoutAnimations();
@@ -1127,41 +1123,35 @@ public partial class HudWindow : Window
         _hoverCloseTimer.Stop();
         _pendingAutoCollapseTimer.Stop();
         _transitionGraceTimer.Stop();
-        _shellTransitionGraceActive = false;
-        _shellTransitionInProgress = true;
-        if (!_shellTransitionDefersHudVisualUpdates)
-        {
+
+        var alreadyDeferring = _motion.DefersVisualUpdates;
+        var transitionId = _motion.Begin();
+        if (!alreadyDeferring)
             _state.BeginHudVisualUpdateDeferral();
-            _shellTransitionDefersHudVisualUpdates = true;
-        }
-        return ++_shellTransitionId;
+        return transitionId;
     }
 
-    private bool IsShellTransitionProtected() => _shellTransitionInProgress || _shellTransitionGraceActive;
+    private bool IsShellTransitionProtected() => _motion.IsProtected;
 
     private void CompleteShellTransitionProtection(int transitionId)
     {
-        if (transitionId != _shellTransitionId)
+        if (!_motion.IsCurrent(transitionId))
             return;
 
-        _shellTransitionInProgress = false;
-        _shellTransitionGraceActive = true;
+        _motion.Complete(transitionId);
         _transitionGraceTimer.Stop();
         _transitionGraceTimer.Start();
         ReleaseShellTransitionHudVisualUpdateDeferral();
-        if (_renderAfterShellTransition)
-        {
-            _renderAfterShellTransition = false;
+        if (_motion.ConsumeDeferredRender())
             QueueRender();
-        }
     }
 
     private void ReleaseShellTransitionHudVisualUpdateDeferral()
     {
-        if (!_shellTransitionDefersHudVisualUpdates)
+        if (!_motion.DefersVisualUpdates)
             return;
 
-        _shellTransitionDefersHudVisualUpdates = false;
+        _motion.ReleaseVisualUpdateDeferral();
         _state.EndHudVisualUpdateDeferral();
     }
 

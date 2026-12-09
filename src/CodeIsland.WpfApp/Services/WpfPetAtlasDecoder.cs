@@ -11,7 +11,44 @@ internal static class WpfPetAtlasDecoder
     private const int AtlasV1Height = 1872;
     private const int AtlasV2Height = 2288;
 
+    // Decoding a 1536×1872+ atlas costs ~14 MB of pixel copying. Every collapse back to pet mode
+    // builds a new FloatingPetView, so without this the HUD sat blank through a full decode.
+    private static readonly Dictionary<string, (string Stamp, WpfDecodedPetAtlas Atlas)> Cache = new(StringComparer.OrdinalIgnoreCase);
+    private static readonly object CacheGate = new();
+
     public static WpfDecodedPetAtlas Decode(string path)
+    {
+        var stamp = GetStamp(path);
+        if (stamp is null)
+            return DecodeCore(path);
+
+        // Single-flight: a catalog re-validation and a new FloatingPetView can both miss on the
+        // same tick and would otherwise decode — and park — the same atlas twice over.
+        lock (CacheGate)
+        {
+            if (Cache.TryGetValue(path, out var cached) && cached.Stamp == stamp)
+                return cached.Atlas;
+
+            var atlas = DecodeCore(path);
+            Cache[path] = (stamp, atlas);
+            return atlas;
+        }
+    }
+
+    private static string? GetStamp(string path)
+    {
+        try
+        {
+            var info = new FileInfo(path);
+            return info.Exists ? $"{info.Length}:{info.LastWriteTimeUtc.Ticks}" : null;
+        }
+        catch
+        {
+            return null;
+        }
+    }
+
+    private static WpfDecodedPetAtlas DecodeCore(string path)
     {
         try
         {

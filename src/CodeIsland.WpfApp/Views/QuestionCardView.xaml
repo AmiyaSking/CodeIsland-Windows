@@ -10,6 +10,7 @@
         <RowDefinition Height="0.9*" MinHeight="78" />
         <RowDefinition Height="1.1*" MinHeight="62" />
         <RowDefinition Height="Auto" />
+        <RowDefinition Height="Auto" />
       </Grid.RowDefinitions>
 
       <Grid Grid.Row="0">
@@ -101,7 +102,12 @@
         <TextBox Text="{Binding QuestionAnswer, UpdateSourceTrigger=PropertyChanged}" FontSize="12" Foreground="#FFFFFF" Background="#0DFFFFFF" BorderBrush="#22000000" BorderThickness="1" Padding="10,7" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Hidden" Visibility="{Binding ShouldShowAnswerTextBox, Converter={x:Static views:BoolVisibilityConverter.Instance}}" />
       </Grid>
 
-      <StackPanel Grid.Row="4" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
+      <StackPanel Grid.Row="4" Margin="0,8,0,0" Visibility="{Binding ShouldShowInlineFreeTextAnswerTextBox, Converter={x:Static views:BoolVisibilityConverter.Instance}}">
+        <TextBlock Text="自定义回答" FontSize="10" Foreground="#80FFFFFF" Margin="2,0,0,3" />
+        <TextBox Text="{Binding QuestionAnswer, UpdateSourceTrigger=PropertyChanged}" FontSize="12" Foreground="#FFFFFF" Background="#0DFFFFFF" BorderBrush="#22000000" BorderThickness="1" Padding="10,7" MinHeight="34" MaxHeight="66" AcceptsReturn="True" TextWrapping="Wrap" VerticalScrollBarVisibility="Hidden" />
+      </StackPanel>
+
+      <StackPanel Grid.Row="5" Orientation="Horizontal" HorizontalAlignment="Right" Margin="0,10,0,0">
         <Button Content="{Binding PendingPinButtonText}" Command="{Binding TogglePendingPinCommand}" FontSize="11" Background="#12FFFFFF" Foreground="#D9FFFFFF" BorderBrush="#22000000" Padding="14,7" Margin="0,0,7,0" />
         <Button Content="忽略" Command="{Binding DismissQuestionCommand}" FontSize="11" Background="#12FFFFFF" Foreground="#D9FFFFFF" BorderBrush="#22000000" Padding="14,7" Margin="0,0,7,0" />
         <Button Content="提交" Command="{Binding SubmitQuestionCommand}" FontSize="11" FontWeight="SemiBold" Background="#337CFF9B" Foreground="#E8FFE8" BorderBrush="#667CFF9B" Padding="16,7" Visibility="{Binding ShouldShowQuestionSubmitButton, Converter={x:Static views:BoolVisibilityConverter.Instance}}" />

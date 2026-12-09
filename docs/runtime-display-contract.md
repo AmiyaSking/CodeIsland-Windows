@@ -143,6 +143,8 @@ Claude sessions also carry `turnOutcome` (`unspecified` / `succeeded` / `failed`
 `QuestionAnswerRequest.Answers` is preferred for multi-question or keyed answers. `QuestionAnswerRequest.Answer` is the single-answer fallback.
 `QuestionCurrentAnswerRequest.Answers` is for HUD-style step-by-step answering: Runtime records the answer under the pending action's current answer key, advances to the next question when one exists, and returns `Resolved = false` until the final answer completes the hook response.
 
+`QuestionItemDto.AllowFreeText` marks a step that accepts a custom answer in addition to its preset options (Claude Code's built-in “Other” choice). Display clients should offer a free-text input for such steps and pass the typed text through `Answers`; Runtime forwards it unchanged to the CLI.
+
 `PermissionRequestDto.ToolInput` is included for display clients that render command/pattern details. Values are JSON-serializable primitives or JSON objects/arrays. Clients should tolerate unknown value shapes.
 
 `SessionDto.TerminalApp` and `SessionDto.TerminalSessionId` are nullable terminal metadata hints. Display clients should prefer `/sessions/{sessionId}/activate-terminal` for the user action and treat these fields as optional display/activation hints.

@@ -288,9 +288,26 @@ public sealed class WpfAppState : INotifyPropertyChanged, IDisposable
     public bool HasSingleSelectOptions => HasQuestionOptions && !IsCurrentQuestionMultiSelect;
     public bool HasMultiSelectOptions => HasQuestionOptions && IsCurrentQuestionMultiSelect;
     public bool ShouldShowAnswerTextBox => !HasQuestionOptions;
-    public bool ShouldShowQuestionSubmitButton => ShouldShowAnswerTextBox || HasMultiSelectOptions;
+    /// <summary>当前问题除了预设选项之外，还允许用户输入自定义回答（Claude Code 的 Other）。</summary>
+    public bool CurrentQuestionAllowsFreeText => GetCurrentQuestion() is { } q && q.CurrentAllowsFreeText;
+    /// <summary>有预设选项时，自定义回答输入框放在选项列表下方，而不是覆盖选项列表。</summary>
+    public bool ShouldShowInlineFreeTextAnswerTextBox => HasQuestionOptions && CurrentQuestionAllowsFreeText;
+    public bool ShouldShowQuestionSubmitButton => ShouldShowAnswerTextBox || HasMultiSelectOptions ||
+        (ShouldShowInlineFreeTextAnswerTextBox && !string.IsNullOrWhiteSpace(QuestionAnswer));
     public ObservableCollection<WpfQuestionOptionViewModel> QuestionOptions { get; } = new();
-    public string QuestionAnswer { get => _questionAnswer; set { _questionAnswer = value; OnPropertyChanged(); } }
+    public string QuestionAnswer
+    {
+        get => _questionAnswer;
+        set
+        {
+            if (_questionAnswer == value)
+                return;
+
+            _questionAnswer = value;
+            OnPropertyChanged();
+            OnPropertyChanged(nameof(ShouldShowQuestionSubmitButton));
+        }
+    }
     private string _questionAnswer = "";
 
     public WpfSessionItemViewModel? SelectedSession => _selectedSessionId != null && _sessionItems.TryGetValue(_selectedSessionId, out var item) ? item : null;
@@ -958,9 +975,29 @@ public sealed class WpfAppState : INotifyPropertyChanged, IDisposable
     {
         var pending = GetCurrentQuestion();
         if (pending == null) return;
-        var resolvedAnswers = pending.CurrentMultiSelect
-            ? QuestionOptions.Where(static option => option.IsSelected).Select(static option => option.ResponseValue).ToArray()
-            : [answer];
+
+        var customAnswer = (answer ?? "").Trim();
+        var resolvedAnswers = new List<string>();
+        if (pending.CurrentMultiSelect)
+        {
+            resolvedAnswers.AddRange(QuestionOptions
+                .Where(static option => option.IsSelected)
+                .Select(static option => option.ResponseValue));
+            if (pending.CurrentAllowsFreeText && !string.IsNullOrWhiteSpace(customAnswer))
+                resolvedAnswers.Add(customAnswer);
+        }
+        else if (pending.CurrentAllowsFreeText || !HasQuestionOptions)
+        {
+            if (!string.IsNullOrWhiteSpace(customAnswer))
+                resolvedAnswers.Add(customAnswer);
+        }
+        else
+        {
+            resolvedAnswers.Add(customAnswer);
+        }
+
+        if (resolvedAnswers.Count == 0)
+            return;
 
         _ = SubmitCurrentQuestionAsync(pending.ActionId, resolvedAnswers);
     }
@@ -1037,6 +1074,8 @@ public sealed class WpfAppState : INotifyPropertyChanged, IDisposable
         OnPropertyChanged(nameof(HasSingleSelectOptions));
         OnPropertyChanged(nameof(HasMultiSelectOptions));
         OnPropertyChanged(nameof(ShouldShowAnswerTextBox));
+        OnPropertyChanged(nameof(CurrentQuestionAllowsFreeText));
+        OnPropertyChanged(nameof(ShouldShowInlineFreeTextAnswerTextBox));
         OnPropertyChanged(nameof(ShouldShowQuestionSubmitButton));
     }
 
@@ -1889,6 +1928,9 @@ public sealed class WpfAppState : INotifyPropertyChanged, IDisposable
         public string CurrentQuestionText => CurrentItem?.Question ?? Question.Question;
         public string CurrentAnswerKey => CurrentItem?.Id ?? Question.Id ?? CurrentQuestionText;
         public bool CurrentMultiSelect => CurrentItem?.MultiSelect ?? Question.MultiSelect;
+        // Claude Code 的 AskUserQuestion 始终提供内置的 Other 输入；其他来源以 Runtime 的
+        // allowFreeText 标记为准，避免给不支持的 CLI 显示无效输入框。
+        public bool CurrentAllowsFreeText => Question.IsAskUserQuestion || (CurrentItem?.AllowFreeText ?? false);
         public IReadOnlyList<QuestionOption> CurrentOptions => CurrentItem?.Options ?? Question.Options ?? [];
     }
 }

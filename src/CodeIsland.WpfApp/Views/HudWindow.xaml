@@ -24,7 +24,7 @@
           <TranslateTransform x:Name="ShellTranslate" X="0" Y="0" />
         </TransformGroup>
       </Border.RenderTransform>
-      <Grid>
+      <Grid x:Name="ContentRoot">
         <Grid.RowDefinitions>
           <RowDefinition Height="Auto" />
           <RowDefinition Height="Auto" />
